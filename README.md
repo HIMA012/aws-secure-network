@@ -7,7 +7,7 @@ remediation, and CI/CD with GitHub Actions.
 ## Progress
 - [x] Step 1: VPC, subnets, route tables, IGW, NAT (Terraform module)
 - [x] Step 2: ALB + Auto Scaling Group
-- [ ] Step 3: Security Groups, NACLs, SSM, least-privilege IAM
+- [x] Step 3: Security Groups, NACLs, SSM, least-privilege IAM
 - [ ] Step 4: Shared Services VPC + VPC Peering
 - [ ] Step 5: Flow Logs, CloudWatch, SNS, Lambda auto-remediation
 - [ ] Step 6: GitHub Actions (`terraform plan` on every PR)

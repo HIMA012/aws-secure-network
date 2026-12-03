@@ -37,3 +37,13 @@ output "nat_public_ips" {
   description = "Elastic IPs of the NAT Gateways (the source IP of outbound traffic)."
   value       = aws_eip.nat[*].public_ip
 }
+
+output "public_subnet_cidrs" {
+  description = "Public subnet CIDRs, one per AZ."
+  value       = aws_subnet.public[*].cidr_block
+}
+
+output "private_subnet_cidrs" {
+  description = "Private subnet CIDRs, one per AZ (used as precise SG sources)."
+  value       = aws_subnet.private[*].cidr_block
+}

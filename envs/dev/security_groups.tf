@@ -65,3 +65,12 @@ resource "aws_vpc_security_group_egress_rule" "app_https_out" {
   from_port         = 443
   to_port           = 443
 }
+
+resource "aws_vpc_security_group_egress_rule" "app_to_shared_services" {
+  security_group_id = aws_security_group.app.id
+  description       = "TCP 8080 to the Shared Services VPC over peering"
+  cidr_ipv4         = var.shared_vpc_cidr
+  ip_protocol       = "tcp"
+  from_port         = 8080
+  to_port           = 8080
+}

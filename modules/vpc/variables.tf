@@ -28,3 +28,9 @@ variable "single_nat_gateway" {
   type        = bool
   default     = true
 }
+
+variable "enable_nat_gateway" {
+  description = "false = no NAT Gateway and no default route in the private route tables (private-only, isolated VPC)."
+  type        = bool
+  default     = true
+}

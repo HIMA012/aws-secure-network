@@ -45,3 +45,9 @@ variable "asg_max_size" {
   type        = number
   default     = 4
 }
+
+variable "shared_vpc_cidr" {
+  description = "CIDR of the Shared Services VPC. Must NOT overlap with vpc_cidr (VPC peering requirement)."
+  type        = string
+  default     = "10.1.0.0/16"
+}

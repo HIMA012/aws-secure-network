@@ -26,3 +26,16 @@ output "asg_name" {
 output "app_security_group_id" {
   value = aws_security_group.app.id
 }
+
+output "shared_vpc_id" {
+  value = module.vpc_shared.vpc_id
+}
+
+output "peering_connection_id" {
+  value = aws_vpc_peering_connection.workload_to_shared.id
+}
+
+output "shared_service_private_ip" {
+  description = "Private IP of the shared service (curl it on port 8080 from an app instance)."
+  value       = aws_instance.shared_service.private_ip
+}

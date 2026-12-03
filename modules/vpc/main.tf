@@ -1,6 +1,6 @@
 locals {
   az_count  = length(var.azs)
-  nat_count = var.single_nat_gateway ? 1 : local.az_count
+  nat_count = var.enable_nat_gateway ? (var.single_nat_gateway ? 1 : local.az_count) : 0
 }
 
 # ---------------------------------------------------------------------------
@@ -119,7 +119,7 @@ resource "aws_route_table" "private" {
 }
 
 resource "aws_route" "private_nat" {
-  count = local.az_count
+  count = var.enable_nat_gateway ? local.az_count : 0
 
   route_table_id         = aws_route_table.private[count.index].id
   destination_cidr_block = "0.0.0.0/0"

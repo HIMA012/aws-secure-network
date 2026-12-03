@@ -11,6 +11,11 @@ resource "aws_launch_template" "app" {
   vpc_security_group_ids = [aws_security_group.app.id]
   user_data              = base64encode(file("${path.module}/scripts/user_data.sh"))
 
+  # Role that lets the SSM agent register the instance (Session Manager, no SSH needed)
+  iam_instance_profile {
+    name = aws_iam_instance_profile.app.name
+  }
+
   # IMDSv2 only: blocks SSRF-style credential theft through the metadata service
   metadata_options {
     http_endpoint               = "enabled"

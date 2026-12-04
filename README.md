@@ -6,7 +6,7 @@ Built step by step, each step applied, tested and documented with screenshots.
 
 ## Architecture
 
-![Architecture Diagram](docs/images/00-architecture.png)
+![Architecture Diagram](docs/images/00-architecture.png.jpg)
 
 <details>
 <summary>View text-based architecture diagram (ASCII)</summary>

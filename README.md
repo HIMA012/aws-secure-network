@@ -6,7 +6,12 @@ Built step by step, each step applied, tested and documented with screenshots.
 
 ## Architecture
 
-```
+![Architecture Diagram](docs/images/00-architecture.png)
+
+<details>
+<summary>View text-based architecture diagram (ASCII)</summary>
+
+```text
                          Internet
                             |
                         [ Internet Gateway ]
@@ -25,7 +30,6 @@ Built step by step, each step applied, tested and documented with screenshots.
 
   Monitoring: VPC Flow Logs -> CloudWatch Logs -> dashboard + alarms -> SNS email
   Remediation: CloudTrail trail -> EventBridge -> Lambda -> revokes 0.0.0.0/0 ingress rules
-```
 
 ## Progress
 

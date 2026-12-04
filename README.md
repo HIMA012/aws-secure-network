@@ -24,7 +24,7 @@ Built step by step, each step applied, tested and documented with screenshots.
   +--------------------------------------------------------------------+
 
   Monitoring: VPC Flow Logs -> CloudWatch Logs -> dashboard + alarms -> SNS email
-  Remediation: EventBridge (CloudTrail event) -> Lambda -> revokes 0.0.0.0/0 ingress rules
+  Remediation: CloudTrail trail -> EventBridge -> Lambda -> revokes 0.0.0.0/0 ingress rules
 ```
 
 ## Progress
@@ -33,8 +33,8 @@ Built step by step, each step applied, tested and documented with screenshots.
 - [x] Step 2: ALB + Auto Scaling Group
 - [x] Step 3: NACLs, SSM Session Manager, least-privilege IAM
 - [x] Step 4: Shared Services VPC + VPC peering
-- [ ] Step 5: Flow Logs, CloudWatch dashboard and alarms, SNS, Lambda auto-remediation
-- [ ] Step 6: GitHub Actions (`terraform plan` on every pull request, remote state in S3)
+- [x] Step 5: Flow Logs, CloudWatch dashboard and alarms, SNS, Lambda auto-remediation
+- [x] Step 6: GitHub Actions (`terraform plan` on every pull request, remote state in S3)
 
 ## Repository layout
 
@@ -52,6 +52,7 @@ envs/dev/
   flow_logs.tf                VPC Flow Logs and REJECT metric filter
   monitoring.tf               SNS, CloudWatch alarms, dashboard
   remediation.tf              Lambda, EventBridge rule, IAM role
+  cloudtrail.tf               CloudTrail trail + S3 bucket (needed by the EventBridge rule)
   lambda/sg_remediation.py    Auto-remediation code
   scripts/                    EC2 user data scripts
 docs/images/                  Screenshots used in this README
@@ -214,7 +215,7 @@ curl -s --max-time 5 http://<shared-service-private-ip>:80     # times out (bloc
 ```
 
 ![Peering connection active](docs/images/08-peering-active.png)
-![Peering route in the private route table](docs/images/9-route-table-peering.png)
+![Peering route in the private route table](docs/images/09-route-table-peering.png)
 ![Cross-VPC request succeeds](docs/images/10-cross-vpc-curl.png)
 
 
@@ -229,6 +230,7 @@ curl -s --max-time 5 http://<shared-service-private-ip>:80     # times out (bloc
 | VPC Flow Logs | Both VPCs, all traffic (accepted and rejected), 1-minute aggregation, one CloudWatch log group with 7-day retention |
 | Metric filter | Counts `REJECT` records (traffic blocked by an SG or NACL) as the custom metric `SecureNet/VPC RejectedFlows` |
 | SNS topic | Email subscription for alarms and remediation alerts |
+| CloudTrail trail | Single-region, write-only management events delivered to an encrypted S3 bucket (30-day expiry, log file validation). Required so that EventBridge receives API-call events |
 | Dashboard | ALB requests and 5xx, target health, ASG CPU, NAT Gateway traffic and port errors, rejected flows, alarm status |
 
 | Alarm | Condition | Why |
@@ -244,7 +246,7 @@ Missing data is treated as "not breaching", so no traffic does not raise an alar
 
 ```
 Someone opens a security group to 0.0.0.0/0
-   -> CloudTrail event (AuthorizeSecurityGroupIngress / ModifySecurityGroupRules)
+   -> CloudTrail trail records the API call (AuthorizeSecurityGroupIngress / ModifySecurityGroupRules)
    -> EventBridge rule (successful calls only)
    -> Lambda (Python 3.12) finds ingress rules open to 0.0.0.0/0 or ::/0 and revokes them
    -> SNS email: who changed what, and which rules were removed
@@ -260,6 +262,7 @@ Someone opens a security group to 0.0.0.0/0
 
 - **Flow Logs in CloudWatch Logs vs S3:** CloudWatch gives Logs Insights queries and metric filters but costs more per GB; S3 with Athena is cheaper at volume.
 - **Event-driven Lambda vs AWS Config rule:** reacts within seconds and costs almost nothing; Config adds compliance history but evaluates per resource and later.
+- **CloudTrail is a prerequisite, not an option:** EventBridge only receives "AWS API Call via CloudTrail" events when a trail with logging enabled exists. The trail is write-only because the rule only needs calls that change things; the first copy of management events to S3 is free.
 - **SNS topic not KMS-encrypted:** CloudWatch alarms cannot publish to a topic encrypted with the AWS-managed key, and a customer-managed key adds cost for a lab.
 
 ### Verification
@@ -283,18 +286,62 @@ fields @timestamp, srcAddr, dstAddr, dstPort, action
 | limit 20
 ```
 
-<!-- Add after taking the screenshots, then remove these comment markers:
-![CloudWatch dashboard](docs/images/13-cloudwatch-dashboard.png)
-![Flow Logs in Logs Insights](docs/images/14-flow-logs-insights.png)
-![Lambda remediation log](docs/images/15-lambda-remediation-log.png)
-![SNS alert email](docs/images/16-sns-alert-email.png)
--->
+
+![CloudWatch dashboard](docs/images/11-cloudwatch-dashboard.png)
+![Flow Logs in Logs Insights](docs/images/12-flow-logs-insights.png)
+
+
 
 ---
 
-## Step 6: CI/CD (planned)
+## Step 6: CI/CD with GitHub Actions
 
-GitHub Actions workflow that runs `terraform fmt`, `validate` and `plan` on every pull request, with Terraform state moved to an S3 backend.
+```
+Pull request
+   -> GitHub Actions requests an OIDC token
+   -> AWS STS exchanges it for short-lived credentials of a READ-ONLY role (no access keys stored anywhere)
+   -> terraform fmt check, init (S3 backend), validate, plan
+   -> the plan is posted as a comment on the pull request
+```
+
+Apply stays manual: the pipeline can show what would change, but it can never change the infrastructure.
+
+| Component | Design |
+|---|---|
+| Remote state | S3 bucket with versioning, encryption, public access blocked, TLS-only policy and 90-day expiry of old versions. Native S3 locking (`use_lockfile`), no DynamoDB table |
+| Bootstrap | `bootstrap/` is a separate configuration with local state that creates the bucket, the GitHub OIDC provider and the CI role |
+| GitHub to AWS trust | OIDC provider; the role trust policy only accepts audience `sts.amazonaws.com` and subject `repo:<owner>/<repo>:pull_request` |
+| Role permissions | `ReadOnlyAccess` plus read of the state file and write of the state **lock file only** |
+| Workflow | `.github/workflows/terraform-plan.yml`, triggered by pull requests that touch `envs/`, `modules/` or the workflow itself |
+| Configuration | Repository variables `AWS_ROLE_ARN` and `TF_STATE_BUCKET`, repository secret `ALERT_EMAIL` |
+
+### Design decisions
+
+- **OIDC vs stored access keys:** no long-lived credentials exist to leak or rotate. The role can only be assumed by runs triggered by a pull request of this repository; pull requests from forks get no OIDC token at all.
+- **Bootstrap as a separate configuration:** the state bucket cannot be created by the configuration that stores its state in it. Alternatives are creating the bucket by hand (not reproducible) or migrating a bucket created by the main configuration (fragile). The bootstrap keeps its own small local state.
+- **S3 native locking vs DynamoDB:** concurrent runs are blocked by a lock object in the same bucket. DynamoDB-based locking is deprecated in favour of this (needs Terraform 1.10 or later).
+- **Plan-only role:** a compromised or buggy workflow can read but not modify anything. Its only write permission is the lock object next to the state file.
+- **Trade-off, `ReadOnlyAccess`:** Terraform refreshes every resource type with Describe, Get and List calls, so a tight custom policy would have to be maintained service by service. The managed policy is broader than strictly needed (it can read data in S3 buckets); the role still cannot create, change or delete anything.
+- **Nothing sensitive in the public repository:** the account ID is never committed (the bucket is passed with `-backend-config`, the role ARN is a repository variable) and the plan comment masks it. The alert email is a `sensitive` variable, so it does not appear in plans.
+- **Deterministic Lambda package:** `archive_file` uses `output_file_mode = "0666"`, otherwise the zip checksum differs between a Windows laptop and the Linux runner and every CI plan would show a false change.
+- **Lock file for both platforms:** `terraform providers lock -platform=linux_amd64 -platform=windows_amd64` so the runner accepts the committed `.terraform.lock.hcl`.
+
+### One-time setup
+
+1. `cd bootstrap && terraform init && terraform apply` (creates the bucket, OIDC provider and role; local state).
+2. `cd envs/dev && terraform init -migrate-state -backend-config="bucket=<state bucket>"` moves the existing state to S3. `terraform plan` must report no changes.
+3. In the GitHub repository, Settings > Secrets and variables > Actions: variables `AWS_ROLE_ARN` and `TF_STATE_BUCKET` (from the bootstrap outputs), secret `ALERT_EMAIL`.
+4. Set `TF_VERSION` in the workflow to the local Terraform version.
+
+### Verification
+
+Open a pull request that changes `envs/dev` (for example `asg_max_size` from 4 to 6): the `plan (envs/dev)` check runs and the plan appears as a comment, showing one in-place update. Close the pull request without merging.
+
+<!-- Add after taking the screenshots, then remove these comment markers:
+![GitHub Actions run, all steps green](docs/images/17-actions-run.png)
+![Terraform plan posted on the pull request](docs/images/18-pr-plan-comment.png)
+![Remote state in the S3 bucket](docs/images/19-s3-state-bucket.png)
+-->
 
 ---
 
@@ -304,10 +351,12 @@ GitHub Actions workflow that runs `terraform fmt`, `validate` and `plan` on ever
 Cause: the first Auto Scaling Group in an account makes AWS create the service-linked role, and IAM changes take a moment to propagate.
 Fix: confirm the role exists (`aws iam get-role --role-name AWSServiceRoleForAutoScaling`), wait a couple of minutes, and re-run `terraform apply` (the tainted ASG is replaced).
 
-## Known limitations and future work
+**The remediation Lambda never ran** (the open security group rule stayed in place and the Lambda log group was empty).
+Cause: the EventBridge rule matches CloudTrail API-call events, and EventBridge only receives those when a CloudTrail trail with logging enabled exists in the account. The first version of this project had no trail.
+Fix: add a trail (`cloudtrail.tf`). Check with `aws cloudtrail describe-trails` and `aws cloudtrail get-trail-status --name secure-net-dev-trail`. Delivery is not instant: allow a few minutes before concluding that it failed.
 
-- HTTP only: HTTPS needs a domain and an ACM certificate.
-- SSM interface endpoints would remove the NAT dependency for management traffic (not used here for cost).
-- Production would run one NAT Gateway per AZ (`single_nat_gateway = false`).
-- The Shared VPC module still creates an unused IGW and public subnets.
-- Add an S3 gateway endpoint to keep package downloads off the NAT Gateway.
+**CI plan fails at `Configure AWS credentials` with `Not authorized to perform sts:AssumeRoleWithWebIdentity`.**
+Cause: the role trust policy only accepts runs triggered by a pull request of the configured repository, so the workflow does not work on a push, in a fork, or if `github_repository` in `bootstrap/` does not match the real `owner/name`.
+Fix: open the pull request from a branch of the same repository, and check the `github_repository` variable.
+
+

@@ -1,0 +1,91 @@
+name: terraform-plan
+
+on:
+  pull_request:
+    paths:
+      - "envs/**"
+      - "modules/**"
+      - ".github/workflows/terraform-plan.yml"
+
+# Least privilege for the workflow token: read the code, comment on the PR, request the OIDC token
+permissions:
+  contents: read
+  pull-requests: write
+  id-token: write
+
+# A new push to the same PR cancels the previous plan
+concurrency:
+  group: terraform-plan-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  TF_VERSION: "1.17.3" # CHANGE THIS to the version printed by `terraform version` on your machine
+  AWS_REGION: us-east-1
+  TF_IN_AUTOMATION: "true"
+  TF_VAR_alert_email: ${{ secrets.ALERT_EMAIL }}
+
+jobs:
+  plan:
+    name: plan (envs/dev)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: Format check (whole repository)
+        run: terraform fmt -check -recursive -diff
+
+      - name: Configure AWS credentials (OIDC, read-only role)
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Init
+        working-directory: envs/dev
+        run: terraform init -input=false -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
+
+      - name: Validate
+        working-directory: envs/dev
+        run: terraform validate -no-color
+
+      - name: Plan
+        working-directory: envs/dev
+        shell: bash
+        run: terraform plan -input=false -no-color -lock-timeout=60s | tee plan.txt
+
+      - name: Post the plan on the pull request
+        if: always() && hashFiles('envs/dev/plan.txt') != ''
+        working-directory: envs/dev
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          # The repository is public: do not publish the AWS account ID in the comment
+          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text 2>/dev/null || true)
+          if [ -n "$ACCOUNT_ID" ]; then sed -i "s/${ACCOUNT_ID}/************/g" plan.txt; fi
+
+          {
+            echo "### Terraform plan: envs/dev"
+            echo
+            echo "<details><summary>Show plan</summary>"
+            echo
+            echo '```'
+            head -c 60000 plan.txt
+            echo
+            echo '```'
+            echo "</details>"
+          } > comment.md
+
+          # Update the previous comment if there is one, otherwise create it
+          gh pr comment "$PR_NUMBER" --body-file comment.md --edit-last \
+            || gh pr comment "$PR_NUMBER" --body-file comment.md

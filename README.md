@@ -30,7 +30,7 @@ Built step by step, each step applied, tested and documented with screenshots.
 
   Monitoring: VPC Flow Logs -> CloudWatch Logs -> dashboard + alarms -> SNS email
   Remediation: CloudTrail trail -> EventBridge -> Lambda -> revokes 0.0.0.0/0 ingress rules
-
+</details>
 ## Progress
 
 - [x] Step 1: VPC, subnets, route tables, IGW, NAT (reusable Terraform module)

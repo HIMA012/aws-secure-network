@@ -8,29 +8,7 @@ Built step by step, each step applied, tested and documented with screenshots.
 
 ![Architecture Diagram](docs/images/00-architecture.png.jpg)
 
-<details>
-<summary>View text-based architecture diagram (ASCII)</summary>
 
-```text
-                         Internet
-                            |
-                        [ Internet Gateway ]
-                            |
-  +------------------- Workload VPC  10.0.0.0/16 -------------------+
-  |  Public subnets (AZ a, AZ b)                                     |
-  |     Application Load Balancer (HTTP 80)    NAT Gateway           |
-  |                |                                  ^              |
-  |  Private subnets (AZ a, AZ b)                     |              |
-  |     Auto Scaling Group (Apache), no public IP, SSM-only access   |
-  +----------------|-----------------------------------------------+
-                   |  VPC peering (TCP 8080 only)
-  +----------------v-- Shared Services VPC  10.1.0.0/16 (no internet) -+
-  |  Private subnets: demo shared service                              |
-  +--------------------------------------------------------------------+
-
-  Monitoring: VPC Flow Logs -> CloudWatch Logs -> dashboard + alarms -> SNS email
-  Remediation: CloudTrail trail -> EventBridge -> Lambda -> revokes 0.0.0.0/0 ingress rules
-</details>
 ## Progress
 
 - [x] Step 1: VPC, subnets, route tables, IGW, NAT (reusable Terraform module)

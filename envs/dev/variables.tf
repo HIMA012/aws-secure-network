@@ -51,3 +51,20 @@ variable "shared_vpc_cidr" {
   type        = string
   default     = "10.1.0.0/16"
 }
+
+variable "alert_email" {
+  description = "Email address that receives CloudWatch alarms and remediation alerts (set it in terraform.tfvars, which is git-ignored)."
+  type        = string
+  sensitive   = true # keeps the address out of plan output and PR comments
+
+  validation {
+    condition     = can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", var.alert_email))
+    error_message = "alert_email must be a valid email address."
+  }
+}
+
+variable "remediation_dry_run" {
+  description = "true = the Lambda only reports offending rules and does not revoke them."
+  type        = bool
+  default     = false
+}

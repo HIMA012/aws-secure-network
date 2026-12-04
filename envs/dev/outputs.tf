@@ -39,3 +39,12 @@ output "shared_service_private_ip" {
   description = "Private IP of the shared service (curl it on port 8080 from an app instance)."
   value       = aws_instance.shared_service.private_ip
 }
+
+output "dashboard_url" {
+  description = "CloudWatch dashboard"
+  value       = "https://${var.aws_region}.console.aws.amazon.com/cloudwatch/home?region=${var.aws_region}#dashboards:name=${aws_cloudwatch_dashboard.main.dashboard_name}"
+}
+
+output "sg_remediation_function" {
+  value = aws_lambda_function.sg_remediation.function_name
+}

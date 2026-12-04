@@ -10,7 +10,12 @@ resource "aws_security_group" "alb" {
   description = "ALB: HTTP from the internet, forwards only to the app tier"
   vpc_id      = module.vpc.vpc_id
 
-  tags = { Name = "${local.name}-alb-sg" }
+  tags = {
+    Name = "${local.name}-alb-sg"
+
+    # Public-facing by design: the auto-remediation Lambda skips security groups with this tag
+    (local.public_ingress_exempt_tag) = "true"
+  }
 
   lifecycle {
     create_before_destroy = true
